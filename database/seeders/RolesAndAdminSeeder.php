@@ -18,8 +18,8 @@ class RolesAndAdminSeeder extends Seeder
 
         // Usuario admin demo
         $user = User::firstOrCreate(
-            ['email' => 'admin@nefrouros.net'],
-            ['name' => 'Super Admin', 'password' => bcrypt('Admin1234!')] // Cambiar luego
+            ['email' => 'admin@demo.local'],
+            ['name' => 'Super Admin', 'password' => bcrypt('password')] // Cambiar luego
         );
         $user->assignRole('super-admin');
     }

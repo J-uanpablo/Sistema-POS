@@ -16,6 +16,7 @@ class Pos extends Component
     public $cart = [];        // [product_id => ['name','price_pesos','tax_percent','qty']]
     public $notes = '';
     public $orderId = null;   // pedido abierto/sent asociado a la mesa
+    public $tableName = null; // <-- NUEVA
 
     protected $rules = [
         'serviceType' => 'required|in:dine-in,takeaway,delivery',
@@ -24,15 +25,16 @@ class Pos extends Component
     public function mount()
     {
         $this->tableId = request('table_id');
-        if (!$this->tableId) {
+
+        if ($this->tableId) {
+            $mesa = RestaurantTable::find($this->tableId);
+            $this->tableName = $mesa?->name;     // <-- guarda el nombre
+        } else {
             $this->serviceType = 'takeaway';
         }
 
-        $this->categories = Category::where('is_active', true)
-            ->orderBy('name')->get();
-
-        // ⬅️ Traemos productos en PESOS
-        $this->products = Product::where('is_active', true)
+        $this->categories = Category::where('is_active', true)->orderBy('name')->get();
+        $this->products   = Product::where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'price_pesos', 'tax_percent']);
 
@@ -49,10 +51,10 @@ class Pos extends Component
                 $this->serviceType = $open->service_type;
                 foreach ($open->items as $it) {
                     $this->cart[$it->product_id] = [
-                        'name'         => $it->product_name,
-                        'price_pesos'  => $it->unit_price_pesos, // ⬅️ pesos
-                        'tax_percent'  => $it->tax_percent,
-                        'qty'          => $it->qty,
+                        'name'        => $it->product_name,
+                        'price_pesos' => (int)$it->unit_price_pesos, // PESOS
+                        'tax_percent' => (int)$it->tax_percent,
+                        'qty'         => (int)$it->qty,
                     ];
                 }
                 $this->notes = $open->notes ?? '';
@@ -67,85 +69,139 @@ class Pos extends Component
 
         if (!isset($this->cart[$productId])) {
             $this->cart[$productId] = [
-                'name'         => $p->name,
-                'price_pesos'  => (int) $p->price_pesos, // aseguramos entero
-                'tax_percent'  => (int) $p->tax_percent,
-                'qty'          => 1,
+                'name'        => $p->name,
+                'price_pesos' => (int)$p->price_pesos, // PESOS
+                'tax_percent' => (int)$p->tax_percent,
+                'qty'         => 1,
             ];
         } else {
             $this->cart[$productId]['qty']++;
         }
 
-        // Si es mesa y no hay pedido, ocupar mesa + crear ORDER open (en pesos)
-        if ($this->tableId && !$this->orderId) {
-            DB::transaction(function () {
-                if ($mesa = RestaurantTable::find($this->tableId)) {
-                    $mesa->update(['status' => 'occupied']);
-                }
-                $o = Order::create([
-                    'user_id'              => Auth::id(),
-                    'restaurant_table_id'  => $this->tableId,
-                    'service_type'         => 'dine-in',
-                    'status'               => 'open',
-                    'subtotal_pesos'       => 0,
-                    'discount_pesos'       => 0,
-                    'tax_pesos'            => 0,
-                    'total_pesos'          => 0,
-                    'notes'                => $this->notes,
-                ]);
-                $this->orderId = $o->id;
-            });
-        }
+        $this->persistDraft();
     }
+
 
     public function removeItem($productId)
     {
         unset($this->cart[$productId]);
+        // Persistir borrador
+        if ($this->orderId) {
+            $this->persistDraft();
+        }
     }
+
     public function increment($productId)
     {
-        if (isset($this->cart[$productId])) $this->cart[$productId]['qty']++;
+        if (isset($this->cart[$productId])) {
+            $this->cart[$productId]['qty']++;
+            $this->persistDraft();
+        }
     }
+
     public function decrement($productId)
     {
         if (isset($this->cart[$productId]) && $this->cart[$productId]['qty'] > 1) {
             $this->cart[$productId]['qty']--;
+            $this->persistDraft();
         }
     }
+
 
     // ⬅️ Totales en PESOS
     public function getTotalsProperty()
     {
-        $subtotal = 0;
-        $tax      = 0;
-        $discount = 0; // sin descuentos por ahora
+        $subtotal = 0; // PESOS
+        $tax      = 0; // PESOS
+        $discount = 0; // PESOS (a futuro)
 
         foreach ($this->cart as $row) {
-            $line = (int)$row['price_pesos'] * (int)$row['qty'];
+            $line = (int)$row['price_pesos'] * (int)$row['qty']; // PESOS
             $subtotal += $line;
-            $tax += (int) round($line * ((int)$row['tax_percent'] / 100));
+            $tax += (int) round($line * ((int)$row['tax_percent'] / 100)); // redondeo al peso
         }
+
         $total = $subtotal - $discount + $tax;
-        return compact('subtotal', 'discount', 'tax', 'total');
+        return compact('subtotal', 'discount', 'tax', 'total'); // TODO en PESOS
     }
+
+
 
     private function persistItems(Order $order)
     {
-        // Recreamos snapshot de ítems en PESOS
         $order->items()->delete();
 
         foreach ($this->cart as $pid => $row) {
+            $unit = (int)$row['price_pesos'];
+            $qty  = (int)$row['qty'];
+
             OrderItem::create([
-                'order_id'           => $order->id,
-                'product_id'         => $pid,
-                'product_name'       => $row['name'],
-                'unit_price_pesos'   => (int)$row['price_pesos'],                 // ⬅️ pesos
-                'tax_percent'        => (int)$row['tax_percent'],
-                'qty'                => (int)$row['qty'],
-                'line_total_pesos'   => (int)$row['price_pesos'] * (int)$row['qty'], // ⬅️ pesos
+                'order_id'         => $order->id,
+                'product_id'       => $pid,
+                'product_name'     => $row['name'],
+                'unit_price_pesos' => $unit,               // PESOS
+                'tax_percent'      => (int)$row['tax_percent'],
+                'qty'              => $qty,
+                'line_total_pesos' => $unit * $qty,        // PESOS
             ]);
         }
     }
+
+
+
+    public function updatedNotes()
+    {
+        if (!empty($this->cart)) {
+            $this->persistDraft();
+        }
+    }
+
+    // Crea una orden "open" si aún no existe (y marca la mesa ocupada)
+    private function ensureDraftOrder(): Order
+    {
+        if (!$this->orderId) {
+            DB::transaction(function () {
+                if ($this->tableId) {
+                    if ($mesa = RestaurantTable::find($this->tableId)) {
+                        $mesa->update(['status' => 'occupied']);
+                    }
+                }
+                $o = Order::create([
+                    'user_id'             => Auth::id(),
+                    'restaurant_table_id' => $this->tableId,
+                    'service_type'        => $this->tableId ? 'dine-in' : $this->serviceType,
+                    'status'              => 'open',
+                    'subtotal_cents'      => 0,
+                    'discount_cents'      => 0,
+                    'tax_cents'           => 0,
+                    'total_cents'         => 0,
+                    'notes'               => $this->notes,
+                ]);
+                $this->orderId = $o->id;
+            });
+        }
+        return Order::findOrFail($this->orderId);
+    }
+
+    // Persiste items + totales del carrito actual en la orden "open"
+    private function persistDraft(): void
+    {
+        $order = $this->ensureDraftOrder();
+        $this->persistItems($order);
+
+        $t = $this->totals; // PESOS
+        $order->update([
+            'service_type'   => $this->tableId ? 'dine-in' : $this->serviceType,
+            'status'         => $order->status === 'sent' ? 'sent' : 'open',
+            'subtotal_pesos' => $t['subtotal'],
+            'discount_pesos' => $t['discount'],
+            'tax_pesos'      => $t['tax'],
+            'total_pesos'    => $t['total'],
+            'notes'          => $this->notes,
+        ]);
+    }
+
+
 
     public function sendToKitchen()
     {
@@ -157,15 +213,15 @@ class Pos extends Component
         if (!$this->orderId) {
             $t = $this->totals;
             $order = Order::create([
-                'user_id'              => Auth::id(),
-                'restaurant_table_id'  => $this->tableId,
-                'service_type'         => $this->tableId ? 'dine-in' : $this->serviceType,
-                'status'               => 'sent',
-                'subtotal_pesos'       => $t['subtotal'],
-                'discount_pesos'       => $t['discount'],
-                'tax_pesos'            => $t['tax'],
-                'total_pesos'          => $t['total'],
-                'notes'                => $this->notes,
+                'user_id'             => Auth::id(),
+                'restaurant_table_id' => $this->tableId,
+                'service_type'        => $this->tableId ? 'dine-in' : $this->serviceType,
+                'status'              => 'sent',
+                'subtotal_pesos'      => $t['subtotal'],
+                'discount_pesos'      => $t['discount'],
+                'tax_pesos'           => $t['tax'],
+                'total_pesos'         => $t['total'],
+                'notes'               => $this->notes,
             ]);
             $this->orderId = $order->id;
         } else {
@@ -183,8 +239,12 @@ class Pos extends Component
         }
 
         $this->persistItems(Order::find($this->orderId));
-        return redirect()->route('orders.kitchen', $this->orderId);
+
+        // 👉 Abrir en nueva pestaña:
+        $url = route('orders.kitchen', $this->orderId);
+        $this->dispatchBrowserEvent('open-new-tab', ['url' => $url]);
     }
+
 
     public function checkout($method = 'cash')
     {
@@ -200,15 +260,15 @@ class Pos extends Component
             if (!$this->orderId) {
                 $t = $this->totals;
                 $order = Order::create([
-                    'user_id'              => Auth::id(),
-                    'restaurant_table_id'  => $this->tableId,
-                    'service_type'         => $this->tableId ? 'dine-in' : $this->serviceType,
-                    'status'               => 'paid',
-                    'subtotal_pesos'       => $t['subtotal'],
-                    'discount_pesos'       => $t['discount'],
-                    'tax_pesos'            => $t['tax'],
-                    'total_pesos'          => $t['total'],
-                    'notes'                => $this->notes,
+                    'user_id'             => Auth::id(),
+                    'restaurant_table_id' => $this->tableId,
+                    'service_type'        => $this->tableId ? 'dine-in' : $this->serviceType,
+                    'status'              => 'paid',
+                    'subtotal_pesos'      => $t['subtotal'],
+                    'discount_pesos'      => $t['discount'],
+                    'tax_pesos'           => $t['tax'],
+                    'total_pesos'         => $t['total'],
+                    'notes'               => $this->notes,
                 ]);
                 $this->orderId = $order->id;
                 $this->persistItems($order);
@@ -226,15 +286,16 @@ class Pos extends Component
                 $this->persistItems($order);
             }
 
-            // Registrar pago en PESOS
+            // Pago en PESOS
+            $t = $this->totals;
             Payment::create([
                 'order_id'     => $this->orderId,
                 'method'       => in_array($method, ['cash', 'card', 'transfer', 'qr', 'other']) ? $method : 'cash',
-                'amount_pesos' => $this->totals['total'], // ⬅️ pesos
+                'amount_pesos' => $t['total'],
                 'received_at'  => now(),
             ]);
 
-            // Liberar mesa al pagar
+            // Liberar mesa
             if ($this->tableId) {
                 if ($mesa = RestaurantTable::find($this->tableId)) {
                     $mesa->update(['status' => 'available']);
@@ -247,8 +308,11 @@ class Pos extends Component
             session()->flash('ok', 'Venta registrada.');
         });
 
-        return redirect()->route('orders.receipt', $orderId);
+        // 👉 Abrir el recibo en nueva pestaña:
+        $url = route('orders.receipt', $orderId);
+        $this->dispatchBrowserEvent('open-new-tab', ['url' => $url]);
     }
+
 
     public function render()
     {

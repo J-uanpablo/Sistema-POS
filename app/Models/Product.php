@@ -41,7 +41,7 @@ class Product extends Model
      */
     public function getPriceFormattedAttribute()
     {
-        return '$' . number_format((int)$this->price_pesos, 0, ',', '.');
+        return '$' . number_format($this->price_pesos, 0, ',', '.');
     }
 
     // (Opcional) Scope para activos

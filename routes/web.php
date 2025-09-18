@@ -3,49 +3,45 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Livewire\TablesMap;
 use App\Http\Livewire\Pos;
+use App\Http\Livewire\AdminProducts;
+use App\Http\Livewire\AdminTables;
 use App\Http\Controllers\OrderReceiptController;
 use App\Http\Controllers\ProfileController;
 
-/*
-|--------------------------------------------------------------------------
-| Web Routes
-|--------------------------------------------------------------------------
-|
-| Rutas web para el POS de restaurante. Requieren autenticación (Breeze).
-|
-*/
-
-// Inicio: redirige al mapa de mesas (tras login esto es lo útil)
 Route::get('/', fn() => redirect()->route('tables.map'));
 
-// (Opcional) Dashboard que trae Breeze; déjalo si lo usas.
-Route::get('/dashboard', function () {
-    return view('dashboard');
-})->middleware(['auth', 'verified'])->name('dashboard');
+// Dashboard → redirige al mapa de mesas
+Route::get('/dashboard', fn() => redirect()->route('tables.map'))
+    ->middleware(['auth', 'verified'])
+    ->name('dashboard');
 
-// Rutas protegidas por login
-Route::middleware(['auth'])->group(function () {
-    Route::get('/admin/products', \App\Http\Livewire\AdminProducts::class)->name('admin.products');
-
-    // Mapa de Mesas (Livewire)
+/**
+ * Operación (mesas, POS, tickets/recibos)
+ * Visible para empleados y admins operativos
+ */
+Route::middleware(['auth', 'role:mesero|cajero|admin|super-admin'])->group(function () {
     Route::get('/mesas', TablesMap::class)->name('tables.map');
+    Route::get('/pos', Pos::class)->name('pos'); // ?table_id=1
+    Route::get('/orders/{order}/receipt', [OrderReceiptController::class, 'pdf'])->name('orders.receipt');
+    Route::get('/orders/{order}/kitchen-ticket', [OrderReceiptController::class, 'kitchen'])->name('orders.kitchen');
+});
 
-    // POS (Livewire) — acepta ?table_id=1
-    Route::get('/pos', Pos::class)->name('pos');
+/**
+ * Admin (solo super admin)
+ */
+Route::middleware(['auth', 'role:super-admin'])->group(function () {
+    Route::get('/admin/products', AdminProducts::class)->name('admin.products');
+    Route::get('/admin/tables', AdminTables::class)->name('admin.tables');
+});
 
-    // Recibo PDF para cliente
-    Route::get('/orders/{order}/receipt', [OrderReceiptController::class, 'pdf'])
-        ->name('orders.receipt');
-
-    // Ticket de cocina (si implementaste el punto 13)
-    Route::get('/orders/{order}/kitchen-ticket', [OrderReceiptController::class, 'kitchen'])
-        ->name('orders.kitchen');
-
-    // Perfil de usuario (Breeze)
+/**
+ * Perfil (cualquier usuario autenticado)
+ */
+Route::middleware(['auth'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-// Rutas de autenticación generadas por Breeze (/login, /register, etc.)
+// Rutas de autenticación (Breeze)
 require __DIR__ . '/auth.php';

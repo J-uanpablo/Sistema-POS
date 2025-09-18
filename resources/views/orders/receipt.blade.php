@@ -22,10 +22,6 @@
             justify-content: space-between;
         }
 
-        .mt {
-            margin-top: 6px;
-        }
-
         hr {
             border: none;
             border-top: 1px dashed #999;
@@ -43,20 +39,20 @@
     <div>Mesa: {{ optional($order->table)->name ?? '-' }} | Atendió: {{ $order->user->name ?? '-' }}</div>
     <div>Pedido #{{ $order->id }}</div>
     <hr>
+
     @foreach ($order->items as $it)
         <div>{{ $it->qty }} x {{ $it->product_name }}</div>
         <div class="row">
             <span></span>
-            <span>${{ number_format($it->line_total_cents / 100, 0, ',', '.') }}</span>
+            <span>${{ number_format($it->line_total_pesos, 0, ',', '.') }}</span>
         </div>
     @endforeach
+
     <hr>
-    <div class="row"><span>Subtotal</span><span>${{ number_format($order->subtotal_cents / 100, 0, ',', '.') }}</span>
-    </div>
-    <div class="row"><span>Descuento</span><span>${{ number_format($order->discount_cents / 100, 0, ',', '.') }}</span>
-    </div>
-    <div class="row"><span>Impuestos</span><span>${{ number_format($order->tax_cents / 100, 0, ',', '.') }}</span></div>
-    <div class="row bold"><span>Total</span><span>${{ number_format($order->total_cents / 100, 0, ',', '.') }}</span></div>
+    <div class="row"><span>Subtotal</span><span>${{ number_format($computed['subtotal'], 0, ',', '.') }}</span></div>
+    <div class="row"><span>Descuento</span><span>${{ number_format($computed['discount'], 0, ',', '.') }}</span></div>
+    <div class="row"><span>Impuestos</span><span>${{ number_format($computed['tax'], 0, ',', '.') }}</span></div>
+    <div class="row bold"><span>Total</span><span>${{ number_format($computed['total'], 0, ',', '.') }}</span></div>
     <hr>
     <div class="center">¡Gracias por su compra!</div>
 </body>
