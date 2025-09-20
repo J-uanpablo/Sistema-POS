@@ -23,6 +23,12 @@
                         <x-nav-link :href="route('admin.products')" :active="request()->routeIs('admin.products')">
                             {{ __('Administrar Productos') }}
                         </x-nav-link>
+                        <x-nav-link :href="route('admin.reports.daily')" :active="request()->routeIs('admin.reports.daily')">
+                            Reporte diario
+                        </x-nav-link>
+                        <x-nav-link :href="route('admin.users')" :active="request()->routeIs('admin.users')">
+                            Usuarios
+                        </x-nav-link>
                     @endrole
                 </div>
             </div>

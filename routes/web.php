@@ -7,6 +7,8 @@ use App\Http\Livewire\AdminProducts;
 use App\Http\Livewire\AdminTables;
 use App\Http\Controllers\OrderReceiptController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Livewire\AdminDailyReport;
+use App\Http\Livewire\AdminUsers;
 
 Route::get('/', fn() => redirect()->route('tables.map'));
 
@@ -32,6 +34,8 @@ Route::middleware(['auth', 'role:mesero|cajero|admin|super-admin'])->group(funct
 Route::middleware(['auth', 'role:super-admin'])->group(function () {
     Route::get('/admin/products', AdminProducts::class)->name('admin.products');
     Route::get('/admin/tables', AdminTables::class)->name('admin.tables');
+    Route::get('/admin/reports/daily', AdminDailyReport::class)->name('admin.reports.daily');
+    Route::get('/admin/users', AdminUsers::class)->name('admin.users');
 });
 
 /**
